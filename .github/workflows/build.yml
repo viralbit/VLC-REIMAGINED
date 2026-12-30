@@ -1,0 +1,49 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download libmpv (runtime DLL)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; "User-Agent" = "bitplay-build" }
+          $rel = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
+          $asset = $rel.assets | Where-Object { $_.name -like "mpv-dev-x86_64-2*" } | Select-Object -First 1
+          if (-not $asset) { throw "libmpv dev archive not found in latest release" }
+          Write-Host "Using $($asset.name)"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile mpv-dev.7z
+          7z x mpv-dev.7z -ompvdev -y | Out-Null
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $dll = Get-ChildItem -Path mpvdev -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+          if (-not $dll) { throw "libmpv-2.dll not found in archive" }
+          Copy-Item $dll.FullName dist/
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Copy-Item target/release/bitplay.exe dist/BitPlay.exe
+          Copy-Item README.md dist/README.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BitPlay-Windows
+          path: dist/
