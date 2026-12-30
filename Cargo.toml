@@ -1,0 +1,15 @@
+[package]
+name = "bitplay"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+eframe = "0.29"
+raw-window-handle = "0.6"
+libloading = "0.8"
+rfd = "0.15"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
