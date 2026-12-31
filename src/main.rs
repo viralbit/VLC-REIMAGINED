@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+<<<<<<< HEAD
 mod mpv;
 mod winui;
 
@@ -16,6 +17,35 @@ const MEDIA_EXT: &[&str] = &[
 ];
 const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
 
+=======
+mod browser;
+mod config;
+mod kit;
+mod mpv;
+mod runtime;
+mod theme;
+mod winui;
+
+use browser::{Browser, Out};
+use config::Config;
+use eframe::egui::{self, Align, Color32, Layout, RichText};
+use kit::Icon;
+use mpv::Mpv;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use winui::VideoSurface;
+
+const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
+
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Player,
+    Library,
+}
+
+>>>>>>> f897aa0 (Initial commit)
 enum Act {
     OpenFiles,
     AddFiles,
@@ -42,6 +72,10 @@ enum Act {
     TogglePlaylist,
     Detach,
     PlayIndex(usize),
+<<<<<<< HEAD
+=======
+    SetView(View),
+>>>>>>> f897aa0 (Initial commit)
 }
 
 struct App {
@@ -50,10 +84,20 @@ struct App {
     embedded: bool,
     error: Option<String>,
 
+<<<<<<< HEAD
     playlist: Vec<String>,
     show_playlist: bool,
 
     // state polled from mpv
+=======
+    cfg: Config,
+    browser: Browser,
+    view: View,
+
+    playlist: Vec<String>,
+    show_playlist: bool,
+
+>>>>>>> f897aa0 (Initial commit)
     loaded: bool,
     paused: bool,
     muted: bool,
@@ -64,6 +108,10 @@ struct App {
     playlist_pos: i64,
     title: String,
     last_title: String,
+<<<<<<< HEAD
+=======
+    cur_path: Option<String>,
+>>>>>>> f897aa0 (Initial commit)
 
     hold_until: Instant,
     loop_file: bool,
@@ -90,8 +138,28 @@ fn mi(ui: &mut egui::Ui, acts: &mut Vec<Act>, label: &str, act: Act) {
     }
 }
 
+<<<<<<< HEAD
 impl App {
     fn new(parent: isize) -> Self {
+=======
+fn tab(ui: &mut egui::Ui, text: &str, active: bool) -> egui::Response {
+    let (fill, col) = if active {
+        (theme::ACCENT_SOFT, theme::ACCENT)
+    } else {
+        (Color32::TRANSPARENT, theme::TEXT_SOFT)
+    };
+    ui.add(
+        egui::Button::new(RichText::new(text).color(col).strong())
+            .fill(fill)
+            .rounding(14.0),
+    )
+}
+
+impl App {
+    fn new(parent: isize) -> Self {
+        let cfg = Config::load();
+        let browser = Browser::new(&cfg);
+>>>>>>> f897aa0 (Initial commit)
         let mut app = App {
             mpv: None,
             surface: if parent != 0 {
@@ -101,6 +169,13 @@ impl App {
             },
             embedded: false,
             error: None,
+<<<<<<< HEAD
+=======
+            volume: cfg.volume,
+            cfg,
+            browser,
+            view: View::Player,
+>>>>>>> f897aa0 (Initial commit)
             playlist: vec![],
             show_playlist: false,
             loaded: false,
@@ -108,11 +183,18 @@ impl App {
             muted: false,
             time_pos: 0.0,
             duration: 0.0,
+<<<<<<< HEAD
             volume: 100.0,
+=======
+>>>>>>> f897aa0 (Initial commit)
             speed: 1.0,
             playlist_pos: -1,
             title: String::new(),
             last_title: String::new(),
+<<<<<<< HEAD
+=======
+            cur_path: None,
+>>>>>>> f897aa0 (Initial commit)
             hold_until: Instant::now(),
             loop_file: false,
             fullscreen: false,
@@ -122,10 +204,20 @@ impl App {
         };
         app.start_mpv(app.surface.is_some());
 
+<<<<<<< HEAD
         // "Open with" / default-app support: files passed on the command line.
         let args: Vec<String> = std::env::args().skip(1).collect();
         if !args.is_empty() {
             app.open(args, true);
+=======
+        // "Open with BitPlay" / default-app support: files passed on the command line.
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if !args.is_empty() {
+            app.open(args, true);
+        } else {
+            // Nothing to play yet: start in the library, it is the natural home screen.
+            app.view = View::Library;
+>>>>>>> f897aa0 (Initial commit)
         }
         app
     }
@@ -140,6 +232,10 @@ impl App {
         self.embedded = wid.is_some();
         match Mpv::new(wid) {
             Ok(m) => {
+<<<<<<< HEAD
+=======
+                m.set("volume", &format!("{:.0}", self.volume));
+>>>>>>> f897aa0 (Initial commit)
                 self.mpv = Some(m);
                 self.error = None;
             }
@@ -173,14 +269,30 @@ impl App {
             self.loaded = false;
             return;
         };
+<<<<<<< HEAD
         self.loaded = m.get("path").is_some();
+=======
+        let path = m.get("path");
+        self.loaded = path.is_some();
+        if path != self.cur_path {
+            if let Some(p) = &path {
+                self.cfg.add_recent(p);
+                self.cfg.save();
+            }
+            self.cur_path = path;
+        }
+>>>>>>> f897aa0 (Initial commit)
         self.paused = m.get_bool("pause");
         self.muted = m.get_bool("mute");
         self.duration = m.get_f64("duration").unwrap_or(0.0);
         if Instant::now() >= self.hold_until {
             self.time_pos = m.get_f64("time-pos").unwrap_or(0.0);
         }
+<<<<<<< HEAD
         self.volume = m.get_f64("volume").unwrap_or(100.0);
+=======
+        self.volume = m.get_f64("volume").unwrap_or(self.volume);
+>>>>>>> f897aa0 (Initial commit)
         self.speed = m.get_f64("speed").unwrap_or(1.0);
         self.playlist_pos = m.get_f64("playlist-pos").map(|v| v as i64).unwrap_or(-1);
         self.title = m.get("media-title").unwrap_or_default();
@@ -230,6 +342,16 @@ impl App {
             if i.modifiers.command && i.key_pressed(Key::O) {
                 v.push(Act::OpenFiles);
             }
+<<<<<<< HEAD
+=======
+            if i.modifiers.command && i.key_pressed(Key::B) {
+                v.push(Act::SetView(if self.view == View::Player {
+                    View::Library
+                } else {
+                    View::Player
+                }));
+            }
+>>>>>>> f897aa0 (Initial commit)
         });
         v
     }
@@ -239,7 +361,18 @@ impl App {
             Act::OpenFiles | Act::AddFiles => {
                 let replace = matches!(act, Act::OpenFiles);
                 if let Some(files) = rfd::FileDialog::new()
+<<<<<<< HEAD
                     .add_filter("Video and audio", MEDIA_EXT)
+=======
+                    .add_filter(
+                        "Video and audio",
+                        &browser::VIDEO_EXT
+                            .iter()
+                            .chain(browser::AUDIO_EXT.iter())
+                            .copied()
+                            .collect::<Vec<_>>(),
+                    )
+>>>>>>> f897aa0 (Initial commit)
                     .pick_files()
                 {
                     let paths = files
@@ -247,10 +380,17 @@ impl App {
                         .map(|p| p.to_string_lossy().to_string())
                         .collect();
                     self.open(paths, replace);
+<<<<<<< HEAD
+=======
+                    if replace {
+                        self.view = View::Player;
+                    }
+>>>>>>> f897aa0 (Initial commit)
                 }
             }
             Act::OpenFolder => {
                 if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+<<<<<<< HEAD
                     let mut files: Vec<String> = std::fs::read_dir(dir)
                         .map(|rd| {
                             rd.filter_map(|e| e.ok())
@@ -267,6 +407,10 @@ impl App {
                         .unwrap_or_default();
                     files.sort_by_key(|s| s.to_lowercase());
                     self.open(files, true);
+=======
+                    self.open(browser::media_in_dir(&dir), true);
+                    self.view = View::Player;
+>>>>>>> f897aa0 (Initial commit)
                 }
             }
             Act::OpenUrl => self.url_dialog = true,
@@ -283,7 +427,11 @@ impl App {
             Act::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Act::PlayPause => {
                 if !self.loaded {
+<<<<<<< HEAD
                     self.apply(ctx, Act::OpenFiles);
+=======
+                    self.view = View::Library;
+>>>>>>> f897aa0 (Initial commit)
                 } else if let Some(m) = &self.mpv {
                     m.command(&["cycle", "pause"]);
                 }
@@ -331,6 +479,10 @@ impl App {
                 }
             }
             Act::Volume(v) => {
+<<<<<<< HEAD
+=======
+                self.volume = v;
+>>>>>>> f897aa0 (Initial commit)
                 if let Some(m) = &self.mpv {
                     m.set("volume", &format!("{v:.0}"));
                 }
@@ -342,6 +494,12 @@ impl App {
             }
             Act::Fullscreen => {
                 self.fullscreen = !self.fullscreen;
+<<<<<<< HEAD
+=======
+                if self.fullscreen {
+                    self.view = View::Player;
+                }
+>>>>>>> f897aa0 (Initial commit)
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
             }
             Act::Shot => {
@@ -383,6 +541,41 @@ impl App {
                     m.set("playlist-pos", &i.to_string());
                 }
             }
+<<<<<<< HEAD
+=======
+            Act::SetView(v) => {
+                if v == View::Library {
+                    self.browser.refresh_places();
+                }
+                self.view = v;
+            }
+        }
+    }
+
+    fn handle_browser(&mut self, outs: Vec<Out>) {
+        for o in outs {
+            match o {
+                Out::Play(list) => {
+                    self.open(list, true);
+                    self.view = View::Player;
+                }
+                Out::Add(p) => self.open(vec![p], false),
+                Out::PlayFolder(d) => {
+                    self.open(browser::media_in_dir(&d), true);
+                    self.view = View::Player;
+                }
+                Out::Pin(p) => {
+                    if !self.cfg.pinned.contains(&p) {
+                        self.cfg.pinned.push(p);
+                        self.cfg.save();
+                    }
+                }
+                Out::Unpin(p) => {
+                    self.cfg.pinned.retain(|x| x != &p);
+                    self.cfg.save();
+                }
+            }
+>>>>>>> f897aa0 (Initial commit)
         }
     }
 }
@@ -392,7 +585,10 @@ impl eframe::App for App {
         self.poll();
         ctx.request_repaint_after(Duration::from_millis(150));
 
+<<<<<<< HEAD
         // Window title follows the playing file.
+=======
+>>>>>>> f897aa0 (Initial commit)
         if self.title != self.last_title {
             let t = if self.title.is_empty() {
                 "BitPlay".to_string()
@@ -403,7 +599,11 @@ impl eframe::App for App {
             self.last_title = self.title.clone();
         }
 
+<<<<<<< HEAD
         // Drag & drop (works on the toolbar/menu areas; see README).
+=======
+        // Drag & drop of files onto the window.
+>>>>>>> f897aa0 (Initial commit)
         let dropped: Vec<String> = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -413,10 +613,15 @@ impl eframe::App for App {
         });
         if !dropped.is_empty() {
             self.open(dropped, true);
+<<<<<<< HEAD
+=======
+            self.view = View::Player;
+>>>>>>> f897aa0 (Initial commit)
         }
 
         let mut acts: Vec<Act> = self.key_acts(ctx);
 
+<<<<<<< HEAD
         // ---- Menu bar ----
         if !self.fullscreen {
             egui::TopBottomPanel::top("menu").show(ctx, |ui| {
@@ -570,6 +775,211 @@ impl eframe::App for App {
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         if self.playlist.is_empty() {
                             ui.label("Empty. Use File ▸ Open file(s)…");
+=======
+        // ---------- menu bar + view tabs ----------
+        if !self.fullscreen {
+            egui::TopBottomPanel::top("menu")
+                .frame(
+                    egui::Frame::none()
+                        .fill(theme::SURFACE)
+                        .inner_margin(egui::Margin::symmetric(10.0, 6.0)),
+                )
+                .show(ctx, |ui| {
+                    egui::menu::bar(ui, |ui| {
+                        ui.menu_button("File", |ui| {
+                            mi(ui, &mut acts, "Open file(s)…   Ctrl+O", Act::OpenFiles);
+                            mi(ui, &mut acts, "Add to playlist…", Act::AddFiles);
+                            mi(ui, &mut acts, "Open folder…", Act::OpenFolder);
+                            mi(ui, &mut acts, "Open network stream…", Act::OpenUrl);
+                            ui.separator();
+                            mi(ui, &mut acts, "Quit", Act::Quit);
+                        });
+                        ui.menu_button("Playback", |ui| {
+                            mi(ui, &mut acts, "Play / Pause   Space", Act::PlayPause);
+                            mi(ui, &mut acts, "Stop", Act::Stop);
+                            mi(ui, &mut acts, "Previous   P", Act::Prev);
+                            mi(ui, &mut acts, "Next   N", Act::Next);
+                            ui.separator();
+                            mi(ui, &mut acts, "Jump back 5 s   ←", Act::SeekRel(-5.0));
+                            mi(ui, &mut acts, "Jump forward 5 s   →", Act::SeekRel(5.0));
+                            mi(ui, &mut acts, "Jump back 30 s   Shift+←", Act::SeekRel(-30.0));
+                            mi(ui, &mut acts, "Jump forward 30 s   Shift+→", Act::SeekRel(30.0));
+                            ui.separator();
+                            for s in SPEEDS {
+                                mi(ui, &mut acts, &format!("Speed {s}×"), Act::Speed(s));
+                            }
+                            ui.separator();
+                            let label = if self.loop_file { "✓ Loop file" } else { "Loop file" };
+                            mi(ui, &mut acts, label, Act::ToggleLoop);
+                        });
+                        ui.menu_button("Audio", |ui| {
+                            mi(ui, &mut acts, "Next audio track", Act::CycleAudio);
+                            mi(ui, &mut acts, "Mute / unmute   M", Act::Mute);
+                            mi(ui, &mut acts, "Volume up   ↑", Act::Volume((self.volume + 5.0).min(130.0)));
+                            mi(ui, &mut acts, "Volume down   ↓", Act::Volume((self.volume - 5.0).max(0.0)));
+                        });
+                        ui.menu_button("Subtitles", |ui| {
+                            mi(ui, &mut acts, "Add subtitle file…", Act::AddSub);
+                            mi(ui, &mut acts, "Next subtitle track / off", Act::CycleSub);
+                        });
+                        ui.menu_button("Video", |ui| {
+                            mi(ui, &mut acts, "Fullscreen   F", Act::Fullscreen);
+                            mi(ui, &mut acts, "Take screenshot   S", Act::Shot);
+                            ui.separator();
+                            mi(ui, &mut acts, "Aspect: original", Act::Aspect("-1"));
+                            mi(ui, &mut acts, "Aspect: 16:9", Act::Aspect("16:9"));
+                            mi(ui, &mut acts, "Aspect: 4:3", Act::Aspect("4:3"));
+                            mi(ui, &mut acts, "Aspect: 21:9", Act::Aspect("21:9"));
+                            mi(ui, &mut acts, "Aspect: 1:1", Act::Aspect("1:1"));
+                        });
+                        ui.menu_button("View", |ui| {
+                            mi(ui, &mut acts, "Library   Ctrl+B", Act::SetView(View::Library));
+                            mi(ui, &mut acts, "Player", Act::SetView(View::Player));
+                            ui.separator();
+                            let pl = if self.show_playlist { "✓ Playlist" } else { "Playlist" };
+                            mi(ui, &mut acts, pl, Act::TogglePlaylist);
+                            let top = if self.on_top { "✓ Always on top" } else { "Always on top" };
+                            mi(ui, &mut acts, top, Act::ToggleTop);
+                            let det = if self.embedded {
+                                "Use separate video window"
+                            } else {
+                                "Embed video in this window"
+                            };
+                            mi(ui, &mut acts, det, Act::Detach);
+                        });
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if tab(ui, "Library", self.view == View::Library).clicked() {
+                                acts.push(Act::SetView(View::Library));
+                            }
+                            if tab(ui, "Player", self.view == View::Player).clicked() {
+                                acts.push(Act::SetView(View::Player));
+                            }
+                        });
+                    });
+                });
+        }
+
+        // ---------- control bar ----------
+        egui::TopBottomPanel::bottom("controls")
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::SURFACE)
+                    .inner_margin(egui::Margin::symmetric(18.0, 10.0)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    ui.label(
+                        RichText::new(fmt_time(self.time_pos))
+                            .monospace()
+                            .color(theme::TEXT_SOFT),
+                    );
+                    let w = (ui.available_width() - 70.0).max(60.0);
+                    let frac = if self.duration > 0.0 {
+                        (self.time_pos / self.duration) as f32
+                    } else {
+                        0.0
+                    };
+                    if let Some(f) = kit::bar(ui, w, frac, self.loaded) {
+                        let t = f as f64 * self.duration;
+                        self.time_pos = t;
+                        self.hold_until = Instant::now() + Duration::from_millis(400);
+                        acts.push(Act::SeekAbs(t));
+                    }
+                    ui.label(
+                        RichText::new(fmt_time(self.duration))
+                            .monospace()
+                            .color(theme::MUTED),
+                    );
+                });
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if kit::button(ui, Icon::Prev, 34.0, "Previous (P)", false).clicked() {
+                        acts.push(Act::Prev);
+                    }
+                    let pi = if self.loaded && !self.paused {
+                        Icon::Pause
+                    } else {
+                        Icon::Play
+                    };
+                    if kit::round_button(ui, pi, 42.0, "Play / Pause (Space)").clicked() {
+                        acts.push(Act::PlayPause);
+                    }
+                    if kit::button(ui, Icon::Stop, 34.0, "Stop", false).clicked() {
+                        acts.push(Act::Stop);
+                    }
+                    if kit::button(ui, Icon::Next, 34.0, "Next (N)", false).clicked() {
+                        acts.push(Act::Next);
+                    }
+                    ui.add_space(14.0);
+                    let vi = if self.muted || self.volume <= 0.0 {
+                        Icon::Mute
+                    } else {
+                        Icon::Volume
+                    };
+                    if kit::button(ui, vi, 34.0, "Mute (M)", false).clicked() {
+                        acts.push(Act::Mute);
+                    }
+                    let vf = (self.volume / 130.0) as f32;
+                    if let Some(f) = kit::bar(ui, 96.0, vf, true) {
+                        acts.push(Act::Volume((f as f64 * 130.0).round()));
+                    }
+                    ui.label(RichText::new(format!("{:.0}%", self.volume)).color(theme::MUTED));
+                    ui.add_space(8.0);
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if kit::button(ui, Icon::Fullscreen, 34.0, "Fullscreen (F)", self.fullscreen)
+                            .clicked()
+                        {
+                            acts.push(Act::Fullscreen);
+                        }
+                        if kit::button(ui, Icon::Playlist, 34.0, "Playlist", self.show_playlist)
+                            .clicked()
+                        {
+                            acts.push(Act::TogglePlaylist);
+                        }
+                        let idx = SPEEDS
+                            .iter()
+                            .position(|s| (*s - self.speed).abs() < 0.01)
+                            .unwrap_or(3);
+                        if ui.add(egui::Button::new("+").frame(false)).clicked()
+                            && idx + 1 < SPEEDS.len()
+                        {
+                            acts.push(Act::Speed(SPEEDS[idx + 1]));
+                        }
+                        ui.label(RichText::new(format!("{}×", self.speed)).monospace());
+                        if ui.add(egui::Button::new("−").frame(false)).clicked() && idx > 0 {
+                            acts.push(Act::Speed(SPEEDS[idx - 1]));
+                        }
+                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&self.title).color(theme::TEXT_SOFT),
+                                )
+                                .truncate(),
+                            );
+                        });
+                    });
+                });
+            });
+
+        // ---------- playlist ----------
+        if self.show_playlist && !self.fullscreen && self.view == View::Player {
+            egui::SidePanel::right("playlist")
+                .default_width(270.0)
+                .frame(
+                    egui::Frame::none()
+                        .fill(theme::SURFACE)
+                        .inner_margin(egui::Margin::same(12.0)),
+                )
+                .show(ctx, |ui| {
+                    ui.label(RichText::new("Playlist").size(16.0).strong());
+                    ui.add_space(6.0);
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        if self.playlist.is_empty() {
+                            ui.label(RichText::new("Empty").color(theme::MUTED));
+>>>>>>> f897aa0 (Initial commit)
                         }
                         for (i, p) in self.playlist.iter().enumerate() {
                             let name = Path::new(p)
@@ -585,7 +995,11 @@ impl eframe::App for App {
                 });
         }
 
+<<<<<<< HEAD
         // ---- URL dialog ----
+=======
+        // ---------- network stream dialog ----------
+>>>>>>> f897aa0 (Initial commit)
         if self.url_dialog {
             let mut open = true;
             let mut go = false;
@@ -596,7 +1010,11 @@ impl eframe::App for App {
                 .show(ctx, |ui| {
                     ui.label("Paste a video or stream URL (http, https, rtsp, m3u8…)");
                     let r = ui.add(
+<<<<<<< HEAD
                         egui::TextEdit::singleline(&mut self.url_text).desired_width(380.0),
+=======
+                        egui::TextEdit::singleline(&mut self.url_text).desired_width(400.0),
+>>>>>>> f897aa0 (Initial commit)
                     );
                     if ui.button("Play").clicked()
                         || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
@@ -607,15 +1025,39 @@ impl eframe::App for App {
             if go && !self.url_text.trim().is_empty() {
                 let url = self.url_text.trim().to_string();
                 self.open(vec![url], true);
+<<<<<<< HEAD
+=======
+                self.view = View::Player;
+>>>>>>> f897aa0 (Initial commit)
                 open = false;
             }
             self.url_dialog = open;
         }
 
+<<<<<<< HEAD
         // ---- Video area ----
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(Color32::BLACK))
             .show(ctx, |ui| {
+=======
+        // ---------- main area ----------
+        let fill = if self.view == View::Player {
+            Color32::BLACK
+        } else {
+            theme::BG
+        };
+        let outs = egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(fill))
+            .show(ctx, |ui| {
+                if self.view == View::Library {
+                    if let Some(s) = self.surface.as_mut() {
+                        s.hide();
+                    }
+                    let playing = self.cur_path.clone().unwrap_or_default();
+                    return self.browser.show(ui, &self.cfg, &playing);
+                }
+
+>>>>>>> f897aa0 (Initial commit)
                 let rect = ui.max_rect();
                 // Menus and dialogs would be drawn *behind* the native video window,
                 // so the video is hidden while one is open.
@@ -640,6 +1082,7 @@ impl eframe::App for App {
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
                         err,
+<<<<<<< HEAD
                         egui::FontId::proportional(18.0),
                         Color32::LIGHT_RED,
                     );
@@ -654,11 +1097,58 @@ impl eframe::App for App {
                 }
             });
 
+=======
+                        egui::FontId::proportional(16.0),
+                        theme::DANGER,
+                    );
+                } else if !self.loaded {
+                    let box_rect =
+                        egui::Rect::from_center_size(rect.center(), egui::vec2(420.0, 200.0));
+                    ui.allocate_ui_at_rect(box_rect, |ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.label(RichText::new("BitPlay").size(34.0).strong());
+                            ui.label(
+                                RichText::new("Drop a video here, or pick something to play")
+                                    .color(theme::MUTED),
+                            );
+                            ui.add_space(18.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(70.0);
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("Browse library")
+                                                .color(Color32::from_rgb(12, 14, 22))
+                                                .strong(),
+                                        )
+                                        .fill(theme::ACCENT),
+                                    )
+                                    .clicked()
+                                {
+                                    acts.push(Act::SetView(View::Library));
+                                }
+                                if ui.button("Open file…").clicked() {
+                                    acts.push(Act::OpenFiles);
+                                }
+                            });
+                        });
+                    });
+                }
+                Vec::new()
+            })
+            .inner;
+
+        self.handle_browser(outs);
+>>>>>>> f897aa0 (Initial commit)
         for a in acts {
             self.apply(ctx, a);
         }
 
+<<<<<<< HEAD
         // Don't let buttons/sliders keep keyboard focus, otherwise Space and the
+=======
+        // Don't let buttons keep keyboard focus, otherwise Space and the
+>>>>>>> f897aa0 (Initial commit)
         // arrow keys would trigger them a second time.
         if !ctx.wants_keyboard_input() {
             if let Some(id) = ctx.memory(|m| m.focused()) {
@@ -670,6 +1160,12 @@ impl eframe::App for App {
 
 impl Drop for App {
     fn drop(&mut self) {
+<<<<<<< HEAD
+=======
+        self.cfg.volume = self.volume;
+        self.cfg.last_dir = Some(self.browser.current_dir());
+        self.cfg.save();
+>>>>>>> f897aa0 (Initial commit)
         // Destroy mpv first, then the native window it renders into.
         self.mpv = None;
         self.surface = None;
@@ -677,11 +1173,39 @@ impl Drop for App {
 }
 
 fn main() -> eframe::Result<()> {
+<<<<<<< HEAD
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("BitPlay")
             .with_inner_size([1100.0, 680.0])
             .with_min_inner_size([640.0, 400.0])
+=======
+    // A windowed app has no console, so report crashes in a dialog and a log file.
+    std::panic::set_hook(Box::new(|info| {
+        let msg = info.to_string();
+        if let Some(d) = config::dir() {
+            let _ = std::fs::create_dir_all(&d);
+            let _ = std::fs::write(d.join("crash.log"), &msg);
+        }
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("BitPlay")
+            .set_description(format!("BitPlay hit an unexpected error and must close.\n\n{msg}"))
+            .show();
+    }));
+
+    let icon = egui::IconData {
+        rgba: include_bytes!("../assets/icon128.rgba").to_vec(),
+        width: 128,
+        height: 128,
+    };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("BitPlay")
+            .with_inner_size([1120.0, 700.0])
+            .with_min_inner_size([760.0, 460.0])
+            .with_icon(Arc::new(icon))
+>>>>>>> f897aa0 (Initial commit)
             .with_drag_and_drop(true),
         ..Default::default()
     };
@@ -689,7 +1213,11 @@ fn main() -> eframe::Result<()> {
         "BitPlay",
         options,
         Box::new(|cc| {
+<<<<<<< HEAD
             cc.egui_ctx.set_visuals(egui::Visuals::dark());
+=======
+            theme::apply(&cc.egui_ctx);
+>>>>>>> f897aa0 (Initial commit)
             let hwnd = match cc.window_handle().map(|h| h.as_raw()) {
                 Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
                 _ => 0,

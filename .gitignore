@@ -1,0 +1,5 @@
+target/
+assets/libmpv-2.dll
+dist/
+mpvdev/
+*.7z
