@@ -1,8 +1,4 @@
-<<<<<<< HEAD
-name: Build Windows EXE
-=======
 name: Build BitPlay (installer + portable exe)
->>>>>>> f897aa0 (Initial commit)
 
 on:
   push:
@@ -17,11 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-<<<<<<< HEAD
-      - name: Download libmpv (runtime DLL)
-=======
       - name: Download the video engine (libmpv) - it gets packed INSIDE the exe
->>>>>>> f897aa0 (Initial commit)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -33,38 +25,16 @@ jobs:
           Write-Host "Using $($asset.name)"
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile mpv-dev.7z
           7z x mpv-dev.7z -ompvdev -y | Out-Null
-<<<<<<< HEAD
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $dll = Get-ChildItem -Path mpvdev -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
-          if (-not $dll) { throw "libmpv-2.dll not found in archive" }
-          Copy-Item $dll.FullName dist/
-=======
           New-Item -ItemType Directory -Force -Path assets | Out-Null
           $dll = Get-ChildItem -Path mpvdev -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
           if (-not $dll) { throw "libmpv-2.dll not found in archive" }
           Copy-Item $dll.FullName assets/libmpv-2.dll
           Write-Host ("libmpv-2.dll size: {0:N0} bytes" -f (Get-Item assets/libmpv-2.dll).Length)
->>>>>>> f897aa0 (Initial commit)
 
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
 
-<<<<<<< HEAD
-      - name: Build
-        run: cargo build --release
-
-      - name: Package
-        shell: pwsh
-        run: |
-          Copy-Item target/release/bitplay.exe dist/BitPlay.exe
-          Copy-Item README.md dist/README.md
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: BitPlay-Windows
-          path: dist/
-=======
       - name: Build exe
         run: cargo build --release
 
@@ -94,4 +64,3 @@ jobs:
         with:
           name: BitPlay-Portable
           path: dist/BitPlay.exe
->>>>>>> f897aa0 (Initial commit)

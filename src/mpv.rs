@@ -32,20 +32,10 @@ impl Mpv {
     /// or None to let mpv open its own window.
     pub fn new(wid: Option<isize>) -> Result<Self, String> {
         unsafe {
-<<<<<<< HEAD
-            let lib = ["libmpv-2.dll", "mpv-2.dll", "mpv-1.dll", "libmpv.dll"]
-                .iter()
-                .find_map(|n| Library::new(n).ok())
-                .ok_or_else(|| {
-                    "Could not load libmpv-2.dll. Keep it in the same folder as BitPlay.exe."
-                        .to_string()
-                })?;
-=======
             let path = crate::runtime::libmpv_path()
                 .map_err(|e| format!("Could not unpack the video engine: {e}"))?;
             let lib = Library::new(&path)
                 .map_err(|e| format!("Could not load the video engine: {e}"))?;
->>>>>>> f897aa0 (Initial commit)
 
             let create: unsafe extern "C" fn() -> Handle = load(&lib, "mpv_create")?;
             let initialize: unsafe extern "C" fn(Handle) -> c_int = load(&lib, "mpv_initialize")?;

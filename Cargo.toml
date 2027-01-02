@@ -1,21 +1,14 @@
 [package]
 name = "bitplay"
-<<<<<<< HEAD
-version = "0.1.0"
-edition = "2021"
-=======
 version = "1.0.0"
 edition = "2021"
 build = "build.rs"
->>>>>>> f897aa0 (Initial commit)
 
 [dependencies]
 eframe = "0.29"
 raw-window-handle = "0.6"
 libloading = "0.8"
 rfd = "0.15"
-<<<<<<< HEAD
-=======
 flate2 = "1"
 
 [build-dependencies]
@@ -23,14 +16,11 @@ flate2 = "1"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
->>>>>>> f897aa0 (Initial commit)
 
 [profile.release]
 opt-level = 3
 lto = "thin"
 strip = true
-<<<<<<< HEAD
-=======
 
 # build.rs compresses the ~100 MB video engine, so it must not run unoptimised
 [profile.release.build-override]
@@ -38,4 +28,3 @@ opt-level = 3
 
 [profile.dev.build-override]
 opt-level = 3
->>>>>>> f897aa0 (Initial commit)
