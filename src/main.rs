@@ -6,20 +6,22 @@ mod kit;
 mod mpv;
 mod runtime;
 mod theme;
-mod winui;
+mod video;
 
 use browser::{Browser, Out};
 use config::Config;
-use eframe::egui::{self, Align, Color32, Layout, RichText};
+use eframe::egui::{self, Align, Color32, Layout, RichText, Sense};
 use kit::Icon;
 use mpv::Mpv;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use winui::VideoSurface;
+use video::Video;
 
 const SPEEDS: [f64; 8] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
+const MAX_VOLUME: f64 = 300.0;
+const BOOST_FILTER: &str = "lavfi=[dynaudnorm=f=200:g=15:m=12]";
 
 #[derive(Clone, Copy, PartialEq)]
 enum View {
@@ -44,6 +46,8 @@ enum Act {
     ToggleLoop,
     Mute,
     Volume(f64),
+    Boost,
+    FlipVideo,
     Aspect(&'static str),
     Fullscreen,
     Shot,
@@ -51,15 +55,13 @@ enum Act {
     CycleSub,
     ToggleTop,
     TogglePlaylist,
-    Detach,
     PlayIndex(usize),
     SetView(View),
 }
 
 struct App {
     mpv: Option<Mpv>,
-    surface: Option<VideoSurface>,
-    embedded: bool,
+    video: Option<Arc<Video>>,
     error: Option<String>,
 
     cfg: Config,
@@ -83,10 +85,14 @@ struct App {
 
     hold_until: Instant,
     loop_file: bool,
+    boost: bool,
     fullscreen: bool,
     on_top: bool,
     url_dialog: bool,
     url_text: String,
+
+    last_activity: Instant,
+    cursor_hidden: bool,
 }
 
 fn fmt_time(s: f64) -> String {
@@ -106,6 +112,7 @@ fn mi(ui: &mut egui::Ui, acts: &mut Vec<Act>, label: &str, act: Act) {
     }
 }
 
+/// Square-ish segmented tab (small corner radius).
 fn tab(ui: &mut egui::Ui, text: &str, active: bool) -> egui::Response {
     let (fill, col) = if active {
         (theme::ACCENT_SOFT, theme::ACCENT)
@@ -115,24 +122,20 @@ fn tab(ui: &mut egui::Ui, text: &str, active: bool) -> egui::Response {
     ui.add(
         egui::Button::new(RichText::new(text).color(col).strong())
             .fill(fill)
-            .rounding(14.0),
+            .rounding(4.0),
     )
 }
 
 impl App {
-    fn new(parent: isize) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let cfg = Config::load();
         let browser = Browser::new(&cfg);
         let mut app = App {
             mpv: None,
-            surface: if parent != 0 {
-                VideoSurface::new(parent)
-            } else {
-                None
-            },
-            embedded: false,
+            video: None,
             error: None,
             volume: cfg.volume,
+            boost: cfg.boost,
             cfg,
             browser,
             view: View::Player,
@@ -154,36 +157,36 @@ impl App {
             on_top: false,
             url_dialog: false,
             url_text: String::new(),
+            last_activity: Instant::now(),
+            cursor_hidden: false,
         };
-        app.start_mpv(app.surface.is_some());
+
+        match Mpv::new() {
+            Ok(m) => {
+                match Video::new(&m, cc.egui_ctx.clone()) {
+                    Ok(v) => {
+                        v.flip.store(app.cfg.flip, Ordering::Relaxed);
+                        app.video = Some(v);
+                    }
+                    Err(e) => app.error = Some(e),
+                }
+                m.set("volume", &format!("{:.0}", app.volume));
+                if app.boost {
+                    m.set("af", BOOST_FILTER);
+                }
+                app.mpv = Some(m);
+            }
+            Err(e) => app.error = Some(e),
+        }
 
         // "Open with BitPlay" / default-app support: files passed on the command line.
         let args: Vec<String> = std::env::args().skip(1).collect();
         if !args.is_empty() {
             app.open(args, true);
         } else {
-            // Nothing to play yet: start in the library, it is the natural home screen.
             app.view = View::Library;
         }
         app
-    }
-
-    fn start_mpv(&mut self, embed: bool) {
-        self.mpv = None;
-        let wid = if embed {
-            self.surface.as_ref().map(|s| s.hwnd)
-        } else {
-            None
-        };
-        self.embedded = wid.is_some();
-        match Mpv::new(wid) {
-            Ok(m) => {
-                m.set("volume", &format!("{:.0}", self.volume));
-                self.mpv = Some(m);
-                self.error = None;
-            }
-            Err(e) => self.error = Some(e),
-        }
     }
 
     fn open(&mut self, paths: Vec<String>, replace: bool) {
@@ -251,7 +254,7 @@ impl App {
                 v.push(Act::SeekRel(if big { 30.0 } else { 5.0 }));
             }
             if i.key_pressed(Key::ArrowUp) {
-                v.push(Act::Volume((self.volume + 5.0).min(130.0)));
+                v.push(Act::Volume((self.volume + 5.0).min(MAX_VOLUME)));
             }
             if i.key_pressed(Key::ArrowDown) {
                 v.push(Act::Volume((self.volume - 5.0).max(0.0)));
@@ -292,15 +295,13 @@ impl App {
         match act {
             Act::OpenFiles | Act::AddFiles => {
                 let replace = matches!(act, Act::OpenFiles);
+                let exts: Vec<&str> = browser::VIDEO_EXT
+                    .iter()
+                    .chain(browser::AUDIO_EXT.iter())
+                    .copied()
+                    .collect();
                 if let Some(files) = rfd::FileDialog::new()
-                    .add_filter(
-                        "Video and audio",
-                        &browser::VIDEO_EXT
-                            .iter()
-                            .chain(browser::AUDIO_EXT.iter())
-                            .copied()
-                            .collect::<Vec<_>>(),
-                    )
+                    .add_filter("Video and audio", &exts)
                     .pick_files()
                 {
                     let paths = files
@@ -386,6 +387,22 @@ impl App {
                     m.set("volume", &format!("{v:.0}"));
                 }
             }
+            Act::Boost => {
+                self.boost = !self.boost;
+                self.cfg.boost = self.boost;
+                self.cfg.save();
+                if let Some(m) = &self.mpv {
+                    m.set("af", if self.boost { BOOST_FILTER } else { "" });
+                }
+            }
+            Act::FlipVideo => {
+                if let Some(v) = &self.video {
+                    let now = !v.flip.load(Ordering::Relaxed);
+                    v.flip.store(now, Ordering::Relaxed);
+                    self.cfg.flip = now;
+                    self.cfg.save();
+                }
+            }
             Act::Aspect(a) => {
                 if let Some(m) = &self.mpv {
                     m.set("video-aspect-override", a);
@@ -396,6 +413,7 @@ impl App {
                 if self.fullscreen {
                     self.view = View::Player;
                 }
+                self.last_activity = Instant::now();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
             }
             Act::Shot => {
@@ -422,16 +440,6 @@ impl App {
                 }));
             }
             Act::TogglePlaylist => self.show_playlist = !self.show_playlist,
-            Act::Detach => {
-                let path = self.mpv.as_ref().and_then(|m| m.get("path"));
-                let pos = self.time_pos;
-                let embed = !self.embedded && self.surface.is_some();
-                self.start_mpv(embed);
-                if let (Some(p), Some(m)) = (path, self.mpv.as_ref()) {
-                    m.command(&["loadfile", &p, "replace", "-1", &format!("start={pos:.1}")]);
-                    self.playlist = vec![p];
-                }
-            }
             Act::PlayIndex(i) => {
                 if let Some(m) = &self.mpv {
                     m.set("playlist-pos", &i.to_string());
@@ -488,7 +496,7 @@ impl eframe::App for App {
             self.last_title = self.title.clone();
         }
 
-        // Drag & drop of files onto the window.
+        // Drag & drop of files anywhere on the window.
         let dropped: Vec<String> = ctx.input(|i| {
             i.raw
                 .dropped_files
@@ -499,6 +507,27 @@ impl eframe::App for App {
         if !dropped.is_empty() {
             self.open(dropped, true);
             self.view = View::Player;
+        }
+
+        // Fullscreen: hide the bars and the cursor after a moment without activity.
+        let active = ctx.input(|i| {
+            i.pointer.delta() != egui::Vec2::ZERO
+                || i.pointer.any_down()
+                || i.events.iter().any(|e| matches!(e, egui::Event::Key { .. }))
+        });
+        if active {
+            self.last_activity = Instant::now();
+        }
+        let idle = self.fullscreen
+            && self.view == View::Player
+            && self.loaded
+            && !self.paused
+            && !self.url_dialog
+            && self.last_activity.elapsed() > Duration::from_millis(2500)
+            && !ctx.memory(|m| m.any_popup_open());
+        if idle != self.cursor_hidden {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(!idle));
+            self.cursor_hidden = idle;
         }
 
         let mut acts: Vec<Act> = self.key_acts(ctx);
@@ -540,9 +569,16 @@ impl eframe::App for App {
                             mi(ui, &mut acts, label, Act::ToggleLoop);
                         });
                         ui.menu_button("Audio", |ui| {
+                            let b = if self.boost {
+                                "✓ Loudness boost (quiet videos)"
+                            } else {
+                                "Loudness boost (quiet videos)"
+                            };
+                            mi(ui, &mut acts, b, Act::Boost);
+                            ui.separator();
                             mi(ui, &mut acts, "Next audio track", Act::CycleAudio);
                             mi(ui, &mut acts, "Mute / unmute   M", Act::Mute);
-                            mi(ui, &mut acts, "Volume up   ↑", Act::Volume((self.volume + 5.0).min(130.0)));
+                            mi(ui, &mut acts, "Volume up   ↑", Act::Volume((self.volume + 5.0).min(MAX_VOLUME)));
                             mi(ui, &mut acts, "Volume down   ↓", Act::Volume((self.volume - 5.0).max(0.0)));
                         });
                         ui.menu_button("Subtitles", |ui| {
@@ -558,6 +594,8 @@ impl eframe::App for App {
                             mi(ui, &mut acts, "Aspect: 4:3", Act::Aspect("4:3"));
                             mi(ui, &mut acts, "Aspect: 21:9", Act::Aspect("21:9"));
                             mi(ui, &mut acts, "Aspect: 1:1", Act::Aspect("1:1"));
+                            ui.separator();
+                            mi(ui, &mut acts, "Flip picture (only if it looks upside down)", Act::FlipVideo);
                         });
                         ui.menu_button("View", |ui| {
                             mi(ui, &mut acts, "Library   Ctrl+B", Act::SetView(View::Library));
@@ -567,14 +605,9 @@ impl eframe::App for App {
                             mi(ui, &mut acts, pl, Act::TogglePlaylist);
                             let top = if self.on_top { "✓ Always on top" } else { "Always on top" };
                             mi(ui, &mut acts, top, Act::ToggleTop);
-                            let det = if self.embedded {
-                                "Use separate video window"
-                            } else {
-                                "Embed video in this window"
-                            };
-                            mi(ui, &mut acts, det, Act::Detach);
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
                             if tab(ui, "Library", self.view == View::Library).clicked() {
                                 acts.push(Act::SetView(View::Library));
                             }
@@ -587,109 +620,138 @@ impl eframe::App for App {
         }
 
         // ---------- control bar ----------
-        egui::TopBottomPanel::bottom("controls")
-            .frame(
-                egui::Frame::none()
-                    .fill(theme::SURFACE)
-                    .inner_margin(egui::Margin::symmetric(18.0, 10.0)),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    ui.label(
-                        RichText::new(fmt_time(self.time_pos))
-                            .monospace()
-                            .color(theme::TEXT_SOFT),
-                    );
-                    let w = (ui.available_width() - 70.0).max(60.0);
+        if !idle {
+            egui::TopBottomPanel::bottom("controls")
+                .frame(
+                    egui::Frame::none()
+                        .fill(theme::SURFACE)
+                        .inner_margin(egui::Margin {
+                            left: 16.0,
+                            right: 16.0,
+                            top: 4.0,
+                            bottom: 8.0,
+                        }),
+                )
+                .show(ctx, |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    // Slim seek line across the top of the bar
                     let frac = if self.duration > 0.0 {
                         (self.time_pos / self.duration) as f32
                     } else {
                         0.0
                     };
-                    if let Some(f) = kit::bar(ui, w, frac, self.loaded) {
+                    let seek_w = ui.available_width();
+                    if let Some(f) = kit::bar(ui, seek_w, frac, self.loaded, None) {
                         let t = f as f64 * self.duration;
                         self.time_pos = t;
                         self.hold_until = Instant::now() + Duration::from_millis(400);
                         acts.push(Act::SeekAbs(t));
                     }
-                    ui.label(
-                        RichText::new(fmt_time(self.duration))
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        if kit::button(ui, Icon::Prev, 30.0, "Previous (P)", false).clicked() {
+                            acts.push(Act::Prev);
+                        }
+                        let pi = if self.loaded && !self.paused {
+                            Icon::Pause
+                        } else {
+                            Icon::Play
+                        };
+                        if kit::round_button(ui, pi, 36.0, "Play / Pause (Space)").clicked() {
+                            acts.push(Act::PlayPause);
+                        }
+                        if kit::button(ui, Icon::Stop, 30.0, "Stop", false).clicked() {
+                            acts.push(Act::Stop);
+                        }
+                        if kit::button(ui, Icon::Next, 30.0, "Next (N)", false).clicked() {
+                            acts.push(Act::Next);
+                        }
+                        ui.add_space(10.0);
+                        ui.label(
+                            RichText::new(format!(
+                                "{} / {}",
+                                fmt_time(self.time_pos),
+                                fmt_time(self.duration)
+                            ))
                             .monospace()
-                            .color(theme::MUTED),
-                    );
-                });
-                ui.add_space(2.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    if kit::button(ui, Icon::Prev, 34.0, "Previous (P)", false).clicked() {
-                        acts.push(Act::Prev);
-                    }
-                    let pi = if self.loaded && !self.paused {
-                        Icon::Pause
-                    } else {
-                        Icon::Play
-                    };
-                    if kit::round_button(ui, pi, 42.0, "Play / Pause (Space)").clicked() {
-                        acts.push(Act::PlayPause);
-                    }
-                    if kit::button(ui, Icon::Stop, 34.0, "Stop", false).clicked() {
-                        acts.push(Act::Stop);
-                    }
-                    if kit::button(ui, Icon::Next, 34.0, "Next (N)", false).clicked() {
-                        acts.push(Act::Next);
-                    }
-                    ui.add_space(14.0);
-                    let vi = if self.muted || self.volume <= 0.0 {
-                        Icon::Mute
-                    } else {
-                        Icon::Volume
-                    };
-                    if kit::button(ui, vi, 34.0, "Mute (M)", false).clicked() {
-                        acts.push(Act::Mute);
-                    }
-                    let vf = (self.volume / 130.0) as f32;
-                    if let Some(f) = kit::bar(ui, 96.0, vf, true) {
-                        acts.push(Act::Volume((f as f64 * 130.0).round()));
-                    }
-                    ui.label(RichText::new(format!("{:.0}%", self.volume)).color(theme::MUTED));
-                    ui.add_space(8.0);
+                            .size(12.5)
+                            .color(theme::TEXT_SOFT),
+                        );
+                        ui.add_space(14.0);
 
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if kit::button(ui, Icon::Fullscreen, 34.0, "Fullscreen (F)", self.fullscreen)
+                        let vi = if self.muted || self.volume <= 0.0 {
+                            Icon::Mute
+                        } else {
+                            Icon::Volume
+                        };
+                        if kit::button(ui, vi, 30.0, "Mute (M)", false).clicked() {
+                            acts.push(Act::Mute);
+                        }
+                        let vf = (self.volume / MAX_VOLUME) as f32;
+                        if let Some(f) =
+                            kit::bar(ui, 84.0, vf, true, Some((100.0 / MAX_VOLUME) as f32))
+                        {
+                            acts.push(Act::Volume((f as f64 * MAX_VOLUME).round()));
+                        }
+                        let vcol = if self.volume > 100.0 {
+                            theme::AMBER
+                        } else {
+                            theme::MUTED
+                        };
+                        ui.label(RichText::new(format!("{:.0}%", self.volume)).size(12.5).color(vcol));
+                        let (bfill, bcol) = if self.boost {
+                            (theme::ACCENT_SOFT, theme::ACCENT)
+                        } else {
+                            (Color32::TRANSPARENT, theme::MUTED)
+                        };
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new("Boost").size(11.5).color(bcol))
+                                    .fill(bfill)
+                                    .rounding(4.0),
+                            )
+                            .on_hover_text("Loudness boost: makes quiet videos louder")
                             .clicked()
                         {
-                            acts.push(Act::Fullscreen);
+                            acts.push(Act::Boost);
                         }
-                        if kit::button(ui, Icon::Playlist, 34.0, "Playlist", self.show_playlist)
-                            .clicked()
-                        {
-                            acts.push(Act::TogglePlaylist);
-                        }
-                        let idx = SPEEDS
-                            .iter()
-                            .position(|s| (*s - self.speed).abs() < 0.01)
-                            .unwrap_or(3);
-                        if ui.add(egui::Button::new("+").frame(false)).clicked()
-                            && idx + 1 < SPEEDS.len()
-                        {
-                            acts.push(Act::Speed(SPEEDS[idx + 1]));
-                        }
-                        ui.label(RichText::new(format!("{}×", self.speed)).monospace());
-                        if ui.add(egui::Button::new("−").frame(false)).clicked() && idx > 0 {
-                            acts.push(Act::Speed(SPEEDS[idx - 1]));
-                        }
-                        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(&self.title).color(theme::TEXT_SOFT),
-                                )
-                                .truncate(),
-                            );
+
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if kit::button(ui, Icon::Fullscreen, 30.0, "Fullscreen (F)", self.fullscreen)
+                                .clicked()
+                            {
+                                acts.push(Act::Fullscreen);
+                            }
+                            if kit::button(ui, Icon::Playlist, 30.0, "Playlist", self.show_playlist)
+                                .clicked()
+                            {
+                                acts.push(Act::TogglePlaylist);
+                            }
+                            let idx = SPEEDS
+                                .iter()
+                                .position(|s| (*s - self.speed).abs() < 0.01)
+                                .unwrap_or(3);
+                            if ui.add(egui::Button::new("+").frame(false)).clicked()
+                                && idx + 1 < SPEEDS.len()
+                            {
+                                acts.push(Act::Speed(SPEEDS[idx + 1]));
+                            }
+                            ui.label(RichText::new(format!("{}×", self.speed)).monospace().size(12.5));
+                            if ui.add(egui::Button::new("−").frame(false)).clicked() && idx > 0 {
+                                acts.push(Act::Speed(SPEEDS[idx - 1]));
+                            }
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&self.title).color(theme::TEXT_SOFT),
+                                    )
+                                    .truncate(),
+                                );
+                            });
                         });
                     });
                 });
-            });
+        }
 
         // ---------- playlist ----------
         if self.show_playlist && !self.fullscreen && self.view == View::Player {
@@ -759,32 +821,11 @@ impl eframe::App for App {
             .frame(egui::Frame::none().fill(fill))
             .show(ctx, |ui| {
                 if self.view == View::Library {
-                    if let Some(s) = self.surface.as_mut() {
-                        s.hide();
-                    }
                     let playing = self.cur_path.clone().unwrap_or_default();
                     return self.browser.show(ui, &self.cfg, &playing);
                 }
 
                 let rect = ui.max_rect();
-                // Menus and dialogs would be drawn *behind* the native video window,
-                // so the video is hidden while one is open.
-                let overlay = self.url_dialog || ctx.memory(|m| m.any_popup_open());
-
-                if self.loaded && self.embedded && !overlay {
-                    let ppp = ctx.pixels_per_point();
-                    if let Some(s) = self.surface.as_mut() {
-                        s.place(
-                            (rect.min.x * ppp).round() as i32,
-                            (rect.min.y * ppp).round() as i32,
-                            (rect.width() * ppp).round() as i32,
-                            (rect.height() * ppp).round() as i32,
-                        );
-                    }
-                } else if let Some(s) = self.surface.as_mut() {
-                    s.hide();
-                }
-
                 if let Some(err) = &self.error {
                     ui.painter().text(
                         rect.center(),
@@ -793,7 +834,19 @@ impl eframe::App for App {
                         egui::FontId::proportional(16.0),
                         theme::DANGER,
                     );
-                } else if !self.loaded {
+                } else if self.loaded {
+                    if let Some(v) = &self.video {
+                        // click = play/pause, double-click = fullscreen
+                        let resp = ui.allocate_rect(rect, Sense::click());
+                        video::paint(ui.painter(), rect, v.clone());
+                        if resp.clicked() {
+                            acts.push(Act::PlayPause);
+                        }
+                        if resp.double_clicked() {
+                            acts.push(Act::Fullscreen);
+                        }
+                    }
+                } else {
                     let box_rect =
                         egui::Rect::from_center_size(rect.center(), egui::vec2(420.0, 200.0));
                     ui.allocate_ui_at_rect(box_rect, |ui| {
@@ -843,16 +896,16 @@ impl eframe::App for App {
             }
         }
     }
-}
 
-impl Drop for App {
-    fn drop(&mut self) {
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
         self.cfg.volume = self.volume;
         self.cfg.last_dir = Some(self.browser.current_dir());
         self.cfg.save();
-        // Destroy mpv first, then the native window it renders into.
+        // Order matters: render context first (needs the GL context), then the mpv core.
+        if let Some(v) = self.video.take() {
+            v.shutdown(gl);
+        }
         self.mpv = None;
-        self.surface = None;
     }
 }
 
@@ -890,11 +943,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             theme::apply(&cc.egui_ctx);
-            let hwnd = match cc.window_handle().map(|h| h.as_raw()) {
-                Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
-                _ => 0,
-            };
-            Ok(Box::new(App::new(hwnd)))
+            Ok(Box::new(App::new(cc)))
         }),
     )
 }

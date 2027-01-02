@@ -1,5 +1,7 @@
 target/
+setup/target/
 assets/libmpv-2.dll
+setup/payload/
 dist/
 mpvdev/
 *.7z

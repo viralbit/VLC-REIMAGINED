@@ -10,22 +10,24 @@ The video engine is packed **inside** BitPlay.exe: one file, no DLLs next to it.
 
 1. Create a free account at github.com and make a **new repository**.
 2. Click **Add file → Upload files** and drag in everything from this folder
-   (including the `.github`, `src` and `assets` folders, `Cargo.toml`, `build.rs`,
-   `installer.iss`). Commit.
+   (including the `.github`, `src`, `assets` and `setup` folders, `Cargo.toml`, `build.rs`). Commit.
 3. Open the **Actions** tab. The build starts by itself (or press **Run workflow**).
    The first run takes about 10 minutes.
-4. When it is green, open the run and download:
-   - **BitPlay-Setup**: the installer (BitPlay-Setup.exe). Run it like any other app setup.
-   - **BitPlay-Portable**: just BitPlay.exe, runs from anywhere with no install.
+4. When it is green you get the files two ways, both as plain `.exe` files (not zipped):
+   - **Releases** (right side of the repo's main page): `BitPlay-Setup.exe` (installer) and `BitPlay.exe` (portable). Easiest way to download and share.
+   - **Actions > the run > Artifacts**: the same two files.
 
 If the build fails, open the failed step, copy the red error text and send it back to Claude.
 
-## What the installer does
+## The installer
 
-- Installs per user by default (no admin prompt); choose "all users" in the first dialog if you prefer
-- Start Menu entry, optional desktop shortcut, normal uninstaller in Windows Settings
-- Optionally adds BitPlay to "Open with" for video/audio files
-- Right-click a video → Open with → Choose another app → BitPlay → Always, to make it the default
+`BitPlay-Setup.exe` is a custom-designed setup (same look as the player), not a stock wizard:
+
+- Choose the install folder, desktop shortcut, Start menu entry, and "Open with" registration
+- Installs for the current user, so no administrator prompt
+- Adds BitPlay to Windows Settings > Apps, with a matching uninstaller (`Uninstall.exe` in the install folder)
+- The uninstaller can also wipe your settings if you tick the box
+- Right-click a video > Open with > Choose another app > BitPlay > Always, to make it the default
 
 ## Using it
 
@@ -33,7 +35,10 @@ If the build fails, open the failed step, copy the red error text and send it ba
   pin your own folders, search the current folder, sort by name/size/date,
   "Recently played". Double-click a file to play it and the rest of the folder queues up after it.
   Right-click for Play, Add to playlist, Play all in folder, Pin.
-- **Player tab**: video, with the full control bar always visible.
+- **Player tab**: click the video to pause, double-click for fullscreen. In fullscreen the controls
+  and cursor hide after a moment and come back when you move the mouse.
+- **Volume**: the slider goes to 300% (the amber zone is amplified, VLC stops at 125%).
+  The **Boost** button turns on a loudness booster that lifts quiet dialogue and soft videos.
 - Menus: File, Playback (speed 0.25×–3×, loop), Audio, Subtitles (load .srt/.ass), Video (aspect, screenshots), View.
 
 | Key | Action |
@@ -52,12 +57,8 @@ Settings (volume, pinned folders, recent files) live in `%APPDATA%\BitPlay\confi
 The unpacked video engine lives in `%LOCALAPPDATA%\BitPlay\runtime` (removed on uninstall).
 If BitPlay ever crashes, the reason is saved to `%APPDATA%\BitPlay\crash.log`.
 
-## Known limits (first version)
+## Known limits
 
-- Clicking on the video itself does not pause it (the video is a native child window). Use Space or the buttons.
-- Dropping files directly onto the playing video does not work; drop on the control bar or use Ctrl+O.
-- While a menu or dialog is open the video is hidden for a moment (audio keeps playing).
-- The control bar stays visible in fullscreen.
 - No thumbnails in the library yet, only icons.
-- If the video area is black or flickers on your PC: View → "Use separate video window".
+- If a video ever looks upside down on your PC: Video menu > "Flip picture".
 - Sites like YouTube need `yt-dlp.exe` placed next to BitPlay.exe.

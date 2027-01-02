@@ -1,16 +1,18 @@
 use eframe::egui::{self, vec2, Color32, Rounding, Stroke, Visuals};
 
-pub const BG: Color32 = Color32::from_rgb(15, 16, 20);
-pub const SURFACE: Color32 = Color32::from_rgb(23, 25, 31);
-pub const SURFACE2: Color32 = Color32::from_rgb(33, 36, 44);
-pub const HOVER: Color32 = Color32::from_rgb(42, 46, 56);
-pub const BORDER: Color32 = Color32::from_rgb(45, 49, 59);
-pub const TEXT: Color32 = Color32::from_rgb(232, 234, 240);
-pub const TEXT_SOFT: Color32 = Color32::from_rgb(176, 181, 194);
-pub const MUTED: Color32 = Color32::from_rgb(120, 127, 142);
-pub const ACCENT: Color32 = Color32::from_rgb(108, 140, 255);
-pub const ACCENT_SOFT: Color32 = Color32::from_rgb(34, 42, 74);
-pub const DANGER: Color32 = Color32::from_rgb(255, 107, 107);
+// A lighter slate theme: the header and control bar read as clear bars above the content.
+pub const BG: Color32 = Color32::from_rgb(31, 34, 43);
+pub const SURFACE: Color32 = Color32::from_rgb(43, 47, 59);
+pub const SURFACE2: Color32 = Color32::from_rgb(58, 63, 78);
+pub const HOVER: Color32 = Color32::from_rgb(72, 78, 96);
+pub const BORDER: Color32 = Color32::from_rgb(76, 82, 101);
+pub const TEXT: Color32 = Color32::from_rgb(241, 243, 248);
+pub const TEXT_SOFT: Color32 = Color32::from_rgb(199, 204, 217);
+pub const MUTED: Color32 = Color32::from_rgb(148, 155, 172);
+pub const ACCENT: Color32 = Color32::from_rgb(122, 152, 255);
+pub const ACCENT_SOFT: Color32 = Color32::from_rgb(55, 66, 112);
+pub const DANGER: Color32 = Color32::from_rgb(255, 120, 120);
+pub const AMBER: Color32 = Color32::from_rgb(255, 178, 66);
 
 pub fn apply(ctx: &egui::Context) {
     let mut v = Visuals::dark();

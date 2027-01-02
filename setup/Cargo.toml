@@ -1,0 +1,17 @@
+[package]
+name = "bitplay-setup"
+version = "1.1.0"
+edition = "2021"
+build = "build.rs"
+
+[dependencies]
+eframe = "0.29"
+rfd = "0.15"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

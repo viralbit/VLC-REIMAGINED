@@ -5,6 +5,8 @@ use std::path::PathBuf;
 #[derive(Clone)]
 pub struct Config {
     pub volume: f64,
+    pub boost: bool,
+    pub flip: bool,
     pub pinned: Vec<String>,
     pub recent: Vec<String>,
     pub last_dir: Option<String>,
@@ -19,6 +21,8 @@ impl Config {
     pub fn load() -> Self {
         let mut c = Config {
             volume: 100.0,
+            boost: true,
+            flip: false,
             pinned: vec![],
             recent: vec![],
             last_dir: None,
@@ -32,6 +36,8 @@ impl Config {
                                 c.volume = x;
                             }
                         }
+                        "boost" => c.boost = v == "1",
+                        "flip" => c.flip = v == "1",
                         "pin" => c.pinned.push(v.to_string()),
                         "recent" => c.recent.push(v.to_string()),
                         "dir" => c.last_dir = Some(v.to_string()),
@@ -46,7 +52,12 @@ impl Config {
     pub fn save(&self) {
         let Some(d) = dir() else { return };
         let _ = std::fs::create_dir_all(&d);
-        let mut s = format!("volume={}\n", self.volume);
+        let mut s = format!(
+            "volume={}\nboost={}\nflip={}\n",
+            self.volume,
+            self.boost as u8,
+            self.flip as u8
+        );
         if let Some(l) = &self.last_dir {
             s.push_str(&format!("dir={l}\n"));
         }

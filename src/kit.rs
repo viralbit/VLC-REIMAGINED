@@ -174,18 +174,39 @@ pub fn round_button(ui: &mut Ui, icon: Icon, size: f32, tip: &str) -> Response {
     resp.on_hover_text(tip).on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Seek / volume bar. Returns the new position (0..1) while the user drags or clicks.
-pub fn bar(ui: &mut Ui, width: f32, frac: f32, enabled: bool) -> Option<f32> {
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 20.0), Sense::click_and_drag());
-    let track = Rect::from_center_size(rect.center(), vec2(rect.width(), 4.0));
-    let x = track.min.x + track.width() * frac.clamp(0.0, 1.0);
+/// Slim seek / volume bar: a thin line that thickens on hover, with a small handle.
+/// `boost_from` marks where the amplified zone starts (drawn in amber).
+/// Returns the new position (0..1) while the user drags or clicks.
+pub fn bar(
+    ui: &mut Ui,
+    width: f32,
+    frac: f32,
+    enabled: bool,
+    boost_from: Option<f32>,
+) -> Option<f32> {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 16.0), Sense::click_and_drag());
+    let active = enabled && (resp.hovered() || resp.dragged());
+    let thick = if active { 5.0 } else { 3.0 };
+    let track = Rect::from_center_size(rect.center(), vec2(rect.width(), thick));
+    let frac = frac.clamp(0.0, 1.0);
+    let x = track.min.x + track.width() * frac;
     {
         let p = ui.painter();
-        p.rect_filled(track, 2.0, theme::SURFACE2);
-        let fill = Rect::from_min_max(track.min, pos2(x, track.max.y));
-        p.rect_filled(fill, 2.0, if enabled { theme::ACCENT } else { theme::MUTED });
-        if enabled && (resp.hovered() || resp.dragged()) {
-            p.circle_filled(pos2(x, rect.center().y), 6.5, Color32::WHITE);
+        let r = thick / 2.0;
+        p.rect_filled(track, r, theme::BORDER);
+        let base_col = if enabled { theme::ACCENT } else { theme::MUTED };
+        match boost_from {
+            Some(b) if frac > b => {
+                let bx = track.min.x + track.width() * b;
+                p.rect_filled(Rect::from_min_max(track.min, pos2(bx, track.max.y)), r, base_col);
+                p.rect_filled(Rect::from_min_max(pos2(bx, track.min.y), pos2(x, track.max.y)), r, theme::AMBER);
+            }
+            _ => {
+                p.rect_filled(Rect::from_min_max(track.min, pos2(x, track.max.y)), r, base_col);
+            }
+        }
+        if active {
+            p.circle_filled(pos2(x, rect.center().y), 5.5, Color32::WHITE);
         }
     }
     if enabled && (resp.dragged() || resp.clicked()) {

@@ -473,12 +473,11 @@ checksum = "3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6"
 
 [[package]]
 name = "bitplay"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "eframe",
  "flate2",
  "libloading",
- "raw-window-handle",
  "rfd",
  "winresource",
 ]

@@ -1,12 +1,11 @@
 [package]
 name = "bitplay"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 build = "build.rs"
 
 [dependencies]
 eframe = "0.29"
-raw-window-handle = "0.6"
 libloading = "0.8"
 rfd = "0.15"
 flate2 = "1"

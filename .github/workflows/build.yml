@@ -9,7 +9,7 @@ jobs:
   build:
     runs-on: windows-latest
     permissions:
-      contents: read
+      contents: write   # needed to create the Release
     steps:
       - uses: actions/checkout@v4
 
@@ -34,33 +34,49 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            setup
 
-      - name: Build exe
+      - name: Build the player (BitPlay.exe)
         run: cargo build --release
 
-      - name: Collect files
+      - name: Build the custom installer (embeds BitPlay.exe)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
+          New-Item -ItemType Directory -Force -Path setup/payload | Out-Null
           Copy-Item target/release/bitplay.exe dist/BitPlay.exe
-          Write-Host ("BitPlay.exe size: {0:N0} bytes" -f (Get-Item dist/BitPlay.exe).Length)
+          Copy-Item target/release/bitplay.exe setup/payload/BitPlay.exe
+          cargo build --release --manifest-path setup/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
+          Copy-Item setup/target/release/bitplay-setup.exe dist/BitPlay-Setup.exe
+          Write-Host ("BitPlay.exe:       {0:N0} bytes" -f (Get-Item dist/BitPlay.exe).Length)
+          Write-Host ("BitPlay-Setup.exe: {0:N0} bytes" -f (Get-Item dist/BitPlay-Setup.exe).Length)
 
-      - name: Build the installer (Inno Setup)
-        shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress
-          }
-          & $iscc "/DMyAppVersion=1.0.${{ github.run_number }}" installer.iss
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-
-      - uses: actions/upload-artifact@v4
+      # archive: false uploads the bare .exe (no zip wrapper)
+      - name: Upload installer (plain exe)
+        uses: actions/upload-artifact@v7
         with:
-          name: BitPlay-Setup
           path: dist/BitPlay-Setup.exe
+          archive: false
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload portable exe (plain exe)
+        uses: actions/upload-artifact@v7
         with:
-          name: BitPlay-Portable
           path: dist/BitPlay.exe
+          archive: false
+
+      # Release assets are always the raw, uncompressed files
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v1.1.${{ github.run_number }}"
+          gh release create $tag dist/BitPlay-Setup.exe dist/BitPlay.exe `
+            --title "BitPlay $tag" `
+            --notes "BitPlay-Setup.exe is the installer. BitPlay.exe is the portable version (no install needed)." `
+            --latest
+          if ($LASTEXITCODE -ne 0) { throw "release creation failed" }

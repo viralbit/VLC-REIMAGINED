@@ -1,41 +1,40 @@
-//! Minimal dynamic binding to libmpv (libmpv-2.dll). No import library needed:
-//! the DLL is loaded at runtime from next to the .exe.
+//! Dynamic binding to libmpv (the DLL is unpacked from inside the exe by runtime.rs).
 
 use libloading::{Library, Symbol};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr;
+use std::sync::Arc;
 
-type Handle = *mut c_void;
+pub type Handle = *mut c_void;
 
 pub struct Mpv {
     handle: Handle,
+    lib: Arc<Library>,
     f_set_option_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
     f_set_property_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
     f_get_property_string: unsafe extern "C" fn(Handle, *const c_char) -> *mut c_char,
     f_free: unsafe extern "C" fn(*mut c_void),
     f_command: unsafe extern "C" fn(Handle, *const *const c_char) -> c_int,
     f_terminate_destroy: unsafe extern "C" fn(Handle),
-    // Must stay alive as long as the function pointers above are used.
-    // Declared last so it is dropped after Mpv::drop has run.
-    _lib: Library,
 }
 
-unsafe fn load<T: Copy>(lib: &Library, name: &str) -> Result<T, String> {
+/// # Safety
+/// `T` must be the exact function pointer type of the exported symbol.
+pub unsafe fn load<T: Copy>(lib: &Library, name: &str) -> Result<T, String> {
     let sym: Symbol<T> = lib
         .get(format!("{name}\0").as_bytes())
-        .map_err(|e| format!("libmpv is missing function {name}: {e}"))?;
+        .map_err(|e| format!("the video engine is missing {name}: {e}"))?;
     Ok(*sym)
 }
 
 impl Mpv {
-    /// `wid` = native window handle to render into (embedded mode),
-    /// or None to let mpv open its own window.
-    pub fn new(wid: Option<isize>) -> Result<Self, String> {
+    pub fn new() -> Result<Self, String> {
         unsafe {
             let path = crate::runtime::libmpv_path()
                 .map_err(|e| format!("Could not unpack the video engine: {e}"))?;
-            let lib = Library::new(&path)
-                .map_err(|e| format!("Could not load the video engine: {e}"))?;
+            let lib = Arc::new(
+                Library::new(&path).map_err(|e| format!("Could not load the video engine: {e}"))?,
+            );
 
             let create: unsafe extern "C" fn() -> Handle = load(&lib, "mpv_create")?;
             let initialize: unsafe extern "C" fn(Handle) -> c_int = load(&lib, "mpv_initialize")?;
@@ -53,14 +52,12 @@ impl Mpv {
                 f_free: load(&lib, "mpv_free")?,
                 f_command: load(&lib, "mpv_command")?,
                 f_terminate_destroy: load(&lib, "mpv_terminate_destroy")?,
-                _lib: lib,
+                lib,
             };
 
-            if let Some(w) = wid {
-                me.opt("wid", &w.to_string());
-            }
-
             let mut options: Vec<(&str, String)> = vec![
+                // Render into our own OpenGL surface (no separate window).
+                ("vo", "libmpv".into()),
                 ("hwdec", "auto-safe".into()),
                 ("keep-open", "yes".into()),
                 ("idle", "yes".into()),
@@ -70,19 +67,14 @@ impl Mpv {
                 ("osc", "no".into()),
                 ("osd-level", "1".into()),
                 ("sub-auto", "fuzzy".into()),
-                ("volume-max", "130".into()),
+                // Volume can go well past 100% (VLC stops at 125%).
+                ("volume-max", "300".into()),
+                // Re-normalise after surround -> stereo downmix, a common cause of quiet audio.
+                ("audio-normalize-downmix", "yes".into()),
                 ("terminal", "no".into()),
             ];
             if let Ok(profile) = std::env::var("USERPROFILE") {
                 options.push(("screenshot-directory", format!("{profile}\\Pictures")));
-            }
-            if wid.is_none() {
-                // Detached window gets its own mouse/keyboard handling.
-                options.retain(|(k, _)| !k.starts_with("input-"));
-                options.push(("input-default-bindings", "yes".into()));
-                options.push(("input-vo-keyboard", "yes".into()));
-                options.push(("force-window", "yes".into()));
-                options.push(("title", "BitPlay video".into()));
             }
             for (k, v) in options {
                 me.opt(k, &v);
@@ -93,6 +85,14 @@ impl Mpv {
             }
             Ok(me)
         }
+    }
+
+    pub fn handle(&self) -> Handle {
+        self.handle
+    }
+
+    pub fn lib(&self) -> Arc<Library> {
+        self.lib.clone()
     }
 
     fn opt(&self, name: &str, value: &str) {
@@ -147,6 +147,7 @@ impl Mpv {
 
 impl Drop for Mpv {
     fn drop(&mut self) {
+        // The render context (video.rs) must already have been shut down.
         unsafe {
             (self.f_terminate_destroy)(self.handle);
         }
